@@ -90,6 +90,7 @@ byte counter = 0;
 bool shiftState = false;
 bool isMidiSynced = false;
 bool isUClockPlaying = false;
+volatile bool clockPending = false;
 
 void setup() {
   delay(200);
@@ -127,14 +128,38 @@ void setup() {
 
 void looperTick() {
   looper.tick();
-  updatePlayLed();
+}
+
+// One clock byte. Never waits: a full TX buffer would stall the timer ISR
+// and the UART RX interrupt behind it.
+void queueClockByte() {
+  if (Serial1.availableForWrite() > 0) {
+    Serial1.write(0xF8);
+    clockPending = false;
+  } else {
+    clockPending = true;
+  }
+}
+
+void sendDeferredClock() {
+  if (!clockPending)
+    return;
+  noInterrupts();
+  if (clockPending && Serial1.availableForWrite() > 0) {
+    Serial1.write(0xF8);
+    clockPending = false;
+  }
+  interrupts();
+}
+
+void serviceMidi() {
+  while (MIDI.read()) {}
 }
 
 void onUClockPPN(uint32_t tick) {
   looperTick();
-  if (!isMidiSynced) {
-    Serial1.write(0xF8);
-  }
+  if (!isMidiSynced)
+    queueClockByte();
 }
 
 void midiHandleClock() {
@@ -257,10 +282,13 @@ void handleKnobValues() {
 }
 
 void updatePlayLed() {
-  Transport* tranport = looper.getTransport();
-  bool isQuarter = (tranport->getCurrentStep() % 4) == 0;
-  isQuarter = isQuarter && tranport->getIsPlaying();
-  digitalWrite(LED_PLAY, isQuarter ? HIGH : LOW);
+  Transport* transport = looper.getTransport();
+  bool on = transport->getIsPlaying() && ((transport->getCurrentStep() % 4) == 0);
+  static bool current = false;
+  if (on == current)
+    return;
+  current = on;
+  digitalWrite(LED_PLAY, on ? HIGH : LOW);
 }
 
 void updateRecLed() {
@@ -357,39 +385,46 @@ void updateSelectedChannelLeds() {
 }
 
 void loop() {
+  sendDeferredClock();
+  serviceMidi();
 
   uClock.run();
-
-  MIDI.read();
   looper.loop();
 
-  if (counter > 60) {
-    switch (currentUpdateStep) {
+  sendDeferredClock();
+  serviceMidi();
+  updatePlayLed();
 
-      case kRecSwitch: updateRecSwitch(); break;
+  // A byte arrived while notes were going out. Parse it before the screen.
+  if (Serial1.available())
+    return;
 
-      case kOtherSwitches: updateOtherSwitches(); break;
+  if (counter++ <= 60)
+    return;
+  counter = 0;
 
-      case kRecLed: updateRecLed(); break;
+  switch (currentUpdateStep) {
 
-      case kSelectedChannelSwitches: updateSelectedChannelSwitches(); break;
+    case kRecSwitch: updateRecSwitch(); break;
 
-      case kSelectedChannelLeds: updateSelectedChannelLeds(); break;
+    case kOtherSwitches: updateOtherSwitches(); break;
 
-      case kKnobs: handleKnobValues(); break;
+    case kRecLed: updateRecLed(); break;
 
-      default: break;
-    }
+    case kSelectedChannelSwitches: updateSelectedChannelSwitches(); break;
 
-    displayManager.update();
+    case kSelectedChannelLeds: updateSelectedChannelLeds(); break;
 
-    if (currentUpdateStep == kUpdateStepCount) {
-      currentUpdateStep = 0;
-    } else {
-      currentUpdateStep++;
-    }
-    counter = 0;
+    case kKnobs: handleKnobValues(); break;
+
+    default: break;
+  }
+
+  displayManager.update();
+
+  if (currentUpdateStep == kUpdateStepCount) {
+    currentUpdateStep = 0;
   } else {
-    counter++;
+    currentUpdateStep++;
   }
 }

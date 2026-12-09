@@ -100,15 +100,11 @@ class Screen : public Adafruit_SSD1306 {
   Screen() : Adafruit_SSD1306(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET) {}
 
   void display() {
-    
     static const uint8_t PROGMEM dlist1[] = {
         SSD1306_PAGEADDR,
         0,                      // Page start address
         0xFF,                   // Page end (not really, but works here)
         SSD1306_COLUMNADDR, 0}; // Column start address
-   
-
-    byte actionCount = 0;
 
     if (count == 0) {
       TRANSACTION_START
@@ -117,37 +113,50 @@ class Screen : public Adafruit_SSD1306 {
       ssd1306_command1(WIDTH - 1); // Column end address
 
       count = WIDTH * ((HEIGHT + 7) / 8);
-
-      wire->beginTransmission(i2caddr);
-      WIRE_WRITE((uint8_t)0x40);
-
       ptr = buffer;
+      beginDataBurst();
+    } else if (!burstOpen) {
+      beginDataBurst();
     }
 
-    while (count) {
-      if (bytesOut >= WIRE_MAX) {
-        wire->endTransmission();
-        wire->beginTransmission(i2caddr);
-        WIRE_WRITE((uint8_t)0x40);
-        bytesOut = 1;
-      }
+    // One short transfer, then back to the MIDI loop. A 128-byte burst
+    // at 400 kHz holds the CPU for about 3 ms.
+    byte sent = 0;
+    while (count && sent < kI2cDataBytes) {
       WIRE_WRITE(*ptr++);
       bytesOut++;
       count--;
-      actionCount++;
-
-      if (actionCount >=16 && count != 0) {
-        return;
-      }
+      sent++;
     }
 
-    if (count == 0) {
-      wire->endTransmission();
+    endDataBurst();
+
+    if (count == 0)
       TRANSACTION_END
-    }
   }
 
-  uint16_t count = 0;
+private:
+  void beginDataBurst() {
+    wire->beginTransmission(i2caddr);
+    WIRE_WRITE((uint8_t)0x40);
+    bytesOut = 1;
+    burstOpen = true;
+  }
+
+  void endDataBurst() {
+    if (!burstOpen)
+      return;
+    wire->endTransmission();
+    burstOpen = false;
+    bytesOut = 1;
+  }
+
+  static constexpr byte kI2cDataBytes = 16;
+
+
   uint16_t bytesOut = 1;
   uint8_t *ptr;
+  bool burstOpen = false;
+public:
+    uint16_t count = 0;
 };
