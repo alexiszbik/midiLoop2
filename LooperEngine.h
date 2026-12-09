@@ -27,12 +27,25 @@ public:
     }
 public:
     void tick() {
-        tempo.tick();
+        if (externalClock)
+            tempo.onExternalClock();
         transport.tick(getTempo());
     }
 
+    void setTempo(int bpm) {
+        tempo.setTempo(bpm);
+    }
+
+    void setExternalClock(bool external) {
+        if (external == externalClock)
+            return;
+        externalClock = external;
+        if (external)
+            tempo.armExternal();
+    }
+
     int getTempo() {
-        return tempo.getTempo();
+        return tempo.getTempo(externalClock);
     }
     
     void setIsPlaying(bool isPlaying) {
@@ -149,6 +162,7 @@ public:
     }
 
     void loop() {
+        tempo.commit();
         transport.loop();
         for (byte t = 0; t < TRACK_COUNT; t++) {
             track[t].processNotesOn();
@@ -163,6 +177,7 @@ public:
     
 private:
     Tempo tempo;
+    volatile bool externalClock = false;
     byte currentExclusiveTrack = 0;
     Track track[TRACK_COUNT];
     byte noteChannel = 1;

@@ -42,10 +42,19 @@ Switch playSwitch = Switch(MUX_BUTTON_PLAY, true);
 
 Switch channelSwitches[TRACK_COUNT] = { Switch(0), Switch(1), Switch(2), Switch(3) };
 
+void setInternalTempo(byte bpm) {
+  static byte current = 0;
+  if (bpm == current)
+    return;
+  current = bpm;
+  uClock.setTempo(bpm);
+  looper.setTempo(bpm);
+}
+
 Knob knobA(
   KNOB_A,
   KnobState(Range(45, 240), [](byte v) {
-    uClock.setTempo(v);
+    setInternalTempo(v);
   }),
   KnobState(Range(1, 8), [](byte v) {
     looper.setGlobalBarCount(v);
@@ -113,7 +122,7 @@ void setup() {
   displayManager.init(&looper);
 
   uClock.init();
-  uClock.setTempo(120);
+  setInternalTempo(120);
 }
 
 void looperTick() {
@@ -225,6 +234,7 @@ void stop() {
 void midiHandleStart() {
   if (isUClockPlaying) return;
   isMidiSynced = true;
+  looper.setExternalClock(true);
   start();
 }
 
@@ -232,6 +242,7 @@ void midiHandleStop() {
   if (isUClockPlaying) return;
   stop();
   isMidiSynced = false;
+  looper.setExternalClock(false);
 }
 
 void handleKnobValues() {

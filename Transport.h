@@ -11,7 +11,6 @@
 #pragma once
 
 #include "TrackSettings.h"
-#include "Tempo.h"
 
 class TransportDelegate {
 public:
@@ -49,7 +48,10 @@ public:
 
       bool isOddStep = currentStep & 1;
 
-      unsigned long stepMs = 60000UL / tempo / 4;  // 1/16
+      if (tempo != appliedTempo) {
+        appliedTempo = tempo;
+        stepMs = 60000UL / (unsigned long)tempo / 4;  // 1/16
+      }
       unsigned long offset = isOddStep ? (stepMs * groove) / 100 : 0;
 
       newStepTime = now + offset;
@@ -143,6 +145,8 @@ private:
   TransportDelegate* delegate;
 
   unsigned long newStepTime = 0;
+  unsigned long stepMs = 0;
+  int appliedTempo = 0;
   bool ready = false;
   bool toBeReseted = false;
   bool isRecording = false;
